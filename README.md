@@ -15,9 +15,13 @@ issues with no clear money. Bounty Radar screens that out and ranks the rest.
    agent only calls the connector gateway (`sprite-env connectors list`
    discovers it at runtime, nothing is hard-coded).
 2. **Step-0 screen** - rejects, each with a stated reason: mirror/alert
-   boards, pull requests, closed or already-assigned issues, no clear money
-   amount, self-proposals without a funding signal (label / Algora / Polar /
-   escrow keywords), duplicates.
+   boards, aggregate/report issues (a daily-report digest is not itself a
+   funded bounty), example/demo bounties, pull requests, closed or
+   already-assigned issues, no clear money amount, title proposals without
+   a funding-platform signal (Algora / Polar / escrow / Opire / Gitcoin /
+   IssueHunt / BountySource), other self-proposals without a funding
+   signal, duplicates. Counts reconcile on the page:
+   scanned = passed + rejected.
 3. **Score** - transparent, shown on the page:
    `40·log10(amount USD) − 1.5·comments (cap 30) − 0.4·age days (cap 60)`.
    Liquid money up, competition and staleness down.

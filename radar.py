@@ -41,6 +41,10 @@ SELF_PROPOSAL = ("proposal:", "i propose", "bounty request", "requesting a bount
                  "suggest a bounty", "please add a bounty")
 FUNDING_OK = ("algora", "polar", "funded", "reward:", "bounty:", "prize", "escrow",
               "opire", "gitcoin", "issuehunt", "bountysource")
+PLATFORM_OK = ("algora", "polar.sh", "escrow", "opire", "gitcoin", "issuehunt",
+               "bountysource")
+AGGREGATE = ("daily report", "weekly report", "bounty radar", "top opportunities",
+             "open bounty digest", "bounty digest", "radar report")
 
 
 def gateway_base():
@@ -104,16 +108,26 @@ def screen(issue, seen):
                                "bounty-board", "bounty-alert", "bounty-scout")) \
             or title.lower().startswith(("🎯 bounty alert", "bounty alert")):
         return False, "mirror/alert board, not the funded issue itself", None
+    low_title = title.lower()
+    if any(k in low_title for k in AGGREGATE):
+        return False, "aggregate/report issue, not a funded bounty itself", None
+    if "[example]" in low_title or "example bounty" in low_title:
+        return False, "example/demo bounty, not claimable", None
     amount = parse_amount(title) or parse_amount(body)
     labels = [l.get("name", "").lower() for l in issue.get("labels", [])]
     if amount is None:
         return False, "no clear money amount", None
     text = (title + "\n" + body).lower()
     funded = "bounty" in labels or any(k in text for k in FUNDING_OK)
+    platform = any(k in text for k in PLATFORM_OK)
+    if "proposal" in low_title and not platform:
+        return False, "self-proposal, funding not confirmed", amount
     if any(k in text for k in SELF_PROPOSAL) and not funded:
         return False, "self-proposal, funding not confirmed", amount
     if not funded and amount < 25:
         return False, "tiny amount, no funding platform signal", amount
+    if not funded:
+        return True, "amount stated, no platform signal - verify before claiming", amount
     return True, "funded signal: " + ("label:bounty" if "bounty" in labels else "platform/keyword"), amount
 
 
@@ -162,7 +176,9 @@ def scan():
                 rejected.append(row)
     kept.sort(key=lambda r: -r["score"])
     digest = {"generated_at": now.isoformat(), "via": via, "queries": QUERIES,
-              "raw_count": raw, "kept": kept[:25], "rejected": rejected[:40],
+              "raw_count": raw, "kept_total": len(kept),
+              "rejected_total": len(rejected),
+              "kept": kept[:25], "rejected": rejected[:40],
               "errors": errors}
     if kept or not DIGEST.exists():
         DIGEST.write_text(json.dumps(digest, indent=1))
@@ -181,6 +197,8 @@ def load_digest():
 
 def render(d):
     kept, rejected = d.get("kept", []), d.get("rejected", [])
+    kept_total = d.get("kept_total", len(kept))
+    rejected_total = d.get("rejected_total", len(rejected))
     max_amt = max([r["amount_usd"] or 0 for r in kept] + [1])
     rows = ""
     for i, r in enumerate(kept, 1):
@@ -215,7 +233,10 @@ a{{color:#8fd0ff;text-decoration:none}} a:hover{{text-decoration:underline}}
 .bar span{{display:block;height:100%;background:#4ade80;border-radius:3px}}
 button{{background:#4ade80;border:0;padding:10px 18px;border-radius:8px;font-weight:700;cursor:pointer}}
 details{{margin-top:28px;color:#c6cee6}} .why{{color:#f0a35e;font-size:.85rem}}
-code{{background:#1e2a4d;padding:2px 6px;border-radius:4px}}
+code{{background:#1e2a4d;padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}}
+@media (max-width:640px){{main{{padding:24px 14px 48px}}td{{padding:10px 8px}}
+.score{{white-space:normal}}.parts{{display:block;overflow-wrap:anywhere}}
+.repo{{overflow-wrap:anywhere}}}}
 </style></head><body><main>
 <h1>🛰️ Bounty Radar</h1>
 <p class=sub>A personal agent living on a Fly.io Sprite. It scans GitHub bounty
@@ -223,15 +244,15 @@ issues through the Sprites GitHub connector (credentials never enter the Sprite)
 screens out spam and unfunded self-proposals, and ranks what is actually claimable.</p>
 <div class=stats>
 <div class=stat><b>{d.get('raw_count',0)}</b><span>issues scanned</span></div>
-<div class=stat><b>{len(kept)}</b><span>passed Step-0 screen</span></div>
+<div class=stat><b>{kept_total}</b><span>passed Step-0 screen</span></div>
 <div class=stat><b>${total:,.0f}</b><span>liquid money on the board</span></div>
-<div class=stat><b>{len(rejected)}</b><span>rejected with reasons</span></div>
+<div class=stat><b>{rejected_total}</b><span>rejected with reasons</span></div>
 </div>
 <p>Score = <code>40·log10(amount USD) − 1.5·comments (cap 30) − 0.4·age days (cap 60)</code>
 · last scan {html.escape(str(gen))} via {html.escape(str(d.get('via')))}</p>
 <form method=post action=/run><button>↻ Run scan now</button></form><br>
 <table>{rows or '<tr><td>No digest yet — run a scan.</td></tr>'}</table>
-<details><summary>Rejected by Step-0 screen ({len(rejected)}) — every rejection has a reason</summary>
+<details><summary>Rejected by Step-0 screen ({rejected_total}) — every rejection has a reason, showing first {min(len(rejected), 20)}</summary>
 <ul>{rej}</ul></details>
 <p class=sub>Built for Fly.io Hack-mas 2026 · agent + digest run on the Sprite ·
 static digest stays up even if a rescan fails.</p>
@@ -274,7 +295,8 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "scan":
         d = scan()
         print(json.dumps({k: d[k] for k in ("generated_at", "via", "raw_count", "errors")}))
-        print(f"kept={len(d['kept'])} rejected={len(d['rejected'])}")
+        print(f"kept={d['kept_total']} rejected={d['rejected_total']} "
+              f"(shown kept={len(d['kept'])} rejected={len(d['rejected'])})")
         for r in d["kept"][:10]:
             print(r["score"], f"${r['amount_usd']:,.0f}", r["repo"], r["title"][:80])
     else:
